@@ -138,7 +138,7 @@ static void task_digit_entry(void *args) {
             state = STATE_READY;
             say("Plane set. Hold WRITE and draw.");
           } else {
-            say("Board tilted too far, level it and retry.");
+            say("Invalid orientation sample, retry.");
           }
         } else if (pressed_edge(&btn_write)) {
           say("Define the plane first (PLANE button).");
