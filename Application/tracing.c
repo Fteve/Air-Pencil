@@ -18,76 +18,71 @@
 
 // ==== State ==================================================================
 
+struct quat {
+  float w, x, y, z;
+};
+
 static bool plane_set = false;
-static float laser_b[3];   // Laser direction, in BODY coordinates (fixed after setup).
-static float heading_b[3]; // Body axis defining the "x" direction of the trace (perpendicular to laser).
+static struct quat q0_conj;  // Conjugate of the orientation at setup.
+static float h0x, h0y;       // Horizontal unit vector (world), the plane's x direction.
 
 // ==== Math ===================================================================
 
-struct mat3 {
-  float m[3][3];
-};
-
-// Normalise quaternion and build body->world rotation matrix. False if invalid.
-static bool quat_to_mat(const struct imu_sample *s, struct mat3 *R) {
-  float w = s->qw, x = s->qx, y = s->qy, z = s->qz;
-  float norm2 = w * w + x * x + y * y + z * z;
-  if (!isfinite(norm2) || !(norm2 > 0.5f)) return false;
-  float inv = 1.0f / sqrtf(norm2);
-  w *= inv;
-  x *= inv;
-  y *= inv;
-  z *= inv;
-
-  R->m[0][0] = 1.0f - 2.0f * (y * y + z * z);
-  R->m[0][1] = 2.0f * (x * y - w * z);
-  R->m[0][2] = 2.0f * (x * z + w * y);
-  R->m[1][0] = 2.0f * (x * y + w * z);
-  R->m[1][1] = 1.0f - 2.0f * (x * x + z * z);
-  R->m[1][2] = 2.0f * (y * z - w * x);
-  R->m[2][0] = 2.0f * (x * z - w * y);
-  R->m[2][1] = 2.0f * (y * z + w * x);
-  R->m[2][2] = 1.0f - 2.0f * (x * x + y * y);
+static bool normalise(const struct imu_sample *s, struct quat *q) {
+  float n2 = s->qw * s->qw + s->qx * s->qx + s->qy * s->qy + s->qz * s->qz;
+  if (!isfinite(n2) || !(n2 > 0.5f)) return false;
+  float inv = 1.0f / sqrtf(n2);
+  q->w = s->qw * inv;
+  q->x = s->qx * inv;
+  q->y = s->qy * inv;
+  q->z = s->qz * inv;
   return true;
 }
 
-static void mat_vec(const struct mat3 *R, const float v[3], float out[3]) {
-  for (int i = 0; i < 3; i++) {
-    out[i] = R->m[i][0] * v[0] + R->m[i][1] * v[1] + R->m[i][2] * v[2];
-  }
+static struct quat qmul(struct quat a, struct quat b) {
+  struct quat r = {
+      a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
+      a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+      a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+      a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+  };
+  return r;
 }
 
 /**
  * Setup:
- *   The world "down" vector (0,0,-1) expressed in body coordinates is the negated
- *   bottom ROW of R (i.e. R^T * down). That body axis is the laser, `b`.
- *
- *   The trace's x axis is the board's X axis with its component along the laser removed
- *   (any body vector perpendicular to the laser is horizontal in the world at setup).
- *   If the laser is (almost) parallel to board X, board Y is used instead.
+ *  1. Remember q0 (orientation at setup). The laser is "world down" at this moment.
+ *  2. Choose the plane's x direction: the horizontal part of the board's X axis in the
+ *     world (board's Y axis if X is nearly vertical). This cannot fail: the horizontal
+ *     lengths of X and Y satisfy len_x^2 + len_y^2 >= 1, so one is always >= 0.7.
+ *     It is evaluated once and frozen as a WORLD direction (h0).
  */
 bool tracing_set_plane(const struct imu_sample *s) {
-  struct mat3 R;
-  if (!quat_to_mat(s, &R)) return false;
+  struct quat q;
+  if (!normalise(s, &q)) return false;
 
-  float b[3] = {-R.m[2][0], -R.m[2][1], -R.m[2][2]};
+  // Board X / Y axes in the world = first / second column of R(q0), horizontal parts:
+  float cxx = 1.0f - 2.0f * (q.y * q.y + q.z * q.z);
+  float cxy = 2.0f * (q.x * q.y + q.w * q.z);
+  float cyx = 2.0f * (q.x * q.y - q.w * q.z);
+  float cyy = 1.0f - 2.0f * (q.x * q.x + q.z * q.z);
 
-  for (int k = 0; k < 2; k++) {
-    float e[3] = {0, 0, 0};
-    e[k] = 1.0f;
-    float d = e[0] * b[0] + e[1] * b[1] + e[2] * b[2]; // = b[k]
-    float a[3] = {e[0] - d * b[0], e[1] - d * b[1], e[2] - d * b[2]};
-    float len = sqrtf(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
-    if (len > 0.3f) { // Not (nearly) parallel to the laser.
-      for (int i = 0; i < 3; i++) {
-        laser_b[i] = b[i];
-        heading_b[i] = a[i] / len;
-      }
-      plane_set = true;
-      return true;
-    }
+  float lx = sqrtf(cxx * cxx + cxy * cxy);
+  if (lx >= 0.5f) {
+    h0x = cxx / lx;
+    h0y = cxy / lx;
+  } else {
+    float ly = sqrtf(cyx * cyx + cyy * cyy);
+    h0x = cyx / ly;
+    h0y = cyy / ly;
   }
-  return false; // Unreachable for a unit vector b (it can't be near-parallel to both X and Y).
+
+  q0_conj.w = q.w;
+  q0_conj.x = -q.x;
+  q0_conj.y = -q.y;
+  q0_conj.z = -q.z;
+  plane_set = true;
+  return true;
 }
 
 bool tracing_plane_is_set(void) {
@@ -96,35 +91,39 @@ bool tracing_plane_is_set(void) {
 
 /**
  * Per sample:
- *   L = R * laser_b      laser direction in the world
- *   c = R * heading_b    heading axis in the world; its horizontal part is the "board heading"
+ *  d = q * conj(q0)      Rotation of the board since setup, in WORLD coordinates.
+ *  L = R(d) * down       Laser direction (down at setup, then rotates with the board).
  *
- * Yaw removal: measure L along the heading direction h = (cx,cy)/n and along the
- * direction 90deg to its left, instead of along the world X/Y axes:
- *   hx = (Lx*cx + Ly*cy) / n
- *   hy = (-Lx*cy + Ly*cx) / n
+ * Yaw removal: d contains some rotation about the vertical axis, delta = 2*atan2(dz, dw)
+ * (the "twist" of d about world Z). Undo it by rotating the spot by -delta about the
+ * vertical axis. cos/sin of delta come straight from dw, dz (no trig needed).
  *
- * Hit the horizontal plane z = -D (laser points down, so Lz < 0):
- *   p = D * (hx, hy) / (-Lz)
+ * Plane hit (laser points down, Lz < 0), then express in the (h0, left-of-h0) frame:
+ *   s = D * (Lx, Ly) / (-Lz),   s' = Rz(-delta) * s
+ *   x = s' . h0,                y = s' . perp(h0)
  */
 bool tracing_get_point(const struct imu_sample *s, float *x, float *y) {
   if (!plane_set) return false;
 
-  struct mat3 R;
-  if (!quat_to_mat(s, &R)) return false;
+  struct quat q;
+  if (!normalise(s, &q)) return false;
+  struct quat d = qmul(q, q0_conj);
 
-  float L[3], c[3];
-  mat_vec(&R, laser_b, L);
-  mat_vec(&R, heading_b, c);
+  // L = R(d) * (0,0,-1) = -(third column of R(d)):
+  float lx = -2.0f * (d.x * d.z + d.w * d.y);
+  float ly = -2.0f * (d.y * d.z - d.w * d.x);
+  float down = 1.0f - 2.0f * (d.x * d.x + d.y * d.y); // = -Lz
+  if (down < TRACE_MIN_LZ) return false;
 
-  float lz = -L[2];
-  float n = sqrtf(c[0] * c[0] + c[1] * c[1]);
-  if (lz < TRACE_MIN_LZ || n < 1e-3f) return false;
+  float m = d.w * d.w + d.z * d.z;
+  if (m < 0.01f) return false; // Yaw undefined (rotation ~180deg from start).
+  float cd = (d.w * d.w - d.z * d.z) / m; // cos(delta)
+  float sd = 2.0f * d.w * d.z / m;        // sin(delta)
 
-  float hx = (L[0] * c[0] + L[1] * c[1]) / n;
-  float hy = (-L[0] * c[1] + L[1] * c[0]) / n;
+  float sx = TRACE_PLANE_DIST * (cd * lx + sd * ly) / down;
+  float sy = TRACE_PLANE_DIST * (-sd * lx + cd * ly) / down;
 
-  *x = TRACE_SIGN_X * TRACE_PLANE_DIST * hx / lz;
-  *y = TRACE_SIGN_Y * TRACE_PLANE_DIST * hy / lz;
+  *x = TRACE_SIGN_X * (sx * h0x + sy * h0y);
+  *y = TRACE_SIGN_Y * (-sx * h0y + sy * h0x);
   return true;
 }
