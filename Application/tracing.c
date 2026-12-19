@@ -8,13 +8,19 @@
 // ==== Configuration ==========================================================
 
 #define TRACE_PLANE_DIST 1.0f // Only scales the trace / strength of perspective distortion.
-#define TRACE_MIN_LZ     0.9f // Reject when the laser is > 60deg away from straight down.
+#define TRACE_MIN_LZ     0.5f // Reject when the laser is > 60deg away from straight down.
 
 // With a laser pointing DOWN, the spot moves opposite to the edge that is lowered.
 // -1/-1 flips this so the spot moves towards the lowered edge (like the golf ball).
 // Both -1 is a point reflection (no mirroring). Flip a single one only to mirror.
 #define TRACE_SIGN_X (1.0f)
-#define TRACE_SIGN_Y (1.0f)
+#define TRACE_SIGN_Y (-1.0f)
+
+// 1: remove the board's yaw (turn about the vertical axis) since setup from the trace.
+// 0: trace is expressed in a world-fixed frame (x axis frozen at setup), no yaw removal.
+#ifndef TRACE_REMOVE_YAW
+#define TRACE_REMOVE_YAW 1
+#endif
 
 // ==== State ==================================================================
 
@@ -172,37 +178,30 @@ bool tracing_get_point(const struct imu_sample *s, float *x, float *y) {
   struct vec3 neg_up = {-up_w.x, -up_w.y, -up_w.z};
   struct vec3 L = qrot(d, neg_up);
 
-  // // L = R(d) * (0,0,-1) = -(third column of R(d)):
-  // float lx = -2.0f * (d.x * d.z + d.w * d.y);
-  // float ly = -2.0f * (d.y * d.z - d.w * d.x);
-  // float down = 1.0f - 2.0f * (d.x * d.x + d.y * d.y); // = -Lz
   float lu = dot(L, up_w);
   float down = -lu;
-  if (down < TRACE_MIN_LZ) return false;
+  // if (down < TRACE_MIN_LZ) return false;
 
-  struct vec3 dv = {d.x, d.y, d.z};
-  float dz = dot(dv, up_w);
-  float m = d.w * d.w + d.z * d.z;
-  if (m < 0.01f) return false; // Yaw undefined (rotation ~180deg from start).
-  float cd = (d.w * d.w - d.z * d.z) / m; // cos(delta)
-  float sd = 2.0f * d.w * d.z / m;        // sin(delta)
-
-  struct vec3 p = axpy(-lu, up_w, L);
+  struct vec3 p = axpy(-lu, up_w, L); // Horizontal part of the laser direction.
   float k = TRACE_PLANE_DIST / down;
   p.x *= k;
   p.y *= k;
-  p.z *= k;
+  p.z *= k; // p = spot on the plane (world frame).
 
+#if TRACE_REMOVE_YAW
+  // Twist of d about the vertical axis: delta = 2*atan2(d_vec . up, dw). Rotate the spot by -delta.
+  struct vec3 dv = {d.x, d.y, d.z};
+  float dz = dot(dv, up_w);
+  float m = d.w * d.w + dz * dz;
+  if (m < 0.01f) return false; // Yaw undefined (rotation ~180deg from start).
+  float cd = (d.w * d.w - dz * dz) / m; // cos(delta)
+  float sd = 2.0f * d.w * dz / m;       // sin(delta)
   // Rodrigues, angle -delta, p perpendicular to up:  p' = p*cos(d) - (up x p)*sin(d)
   struct vec3 pr = axpy(-sd, cross(up_w, p), (struct vec3){cd * p.x, cd * p.y, cd * p.z});
+#else
+  struct vec3 pr = p; // No yaw removal.
+#endif
 
-  // float sx = TRACE_PLANE_DIST * (cd * lx + sd * ly) / down;
-  // float sy = TRACE_PLANE_DIST * (-sd * lx + cd * ly) / down;
-  // // float sx = TRACE_PLANE_DIST * lx / down;
-  // // float sy = TRACE_PLANE_DIST * ly / down;
-
-  // *x = TRACE_SIGN_X * (sx * h0x + sy * h0y);
-  // *y = TRACE_SIGN_Y * (-sx * h0y + sy * h0x);
   *x = TRACE_SIGN_X * dot(pr, ex_w);
   *y = TRACE_SIGN_Y * dot(pr, ey_w);
   return true;

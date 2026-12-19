@@ -10,22 +10,45 @@
 
 static float pts_x[CANVAS_MAX_POINTS];
 static float pts_y[CANVAS_MAX_POINTS];
+static bool pts_start[CANVAS_MAX_POINTS]; // True if the point is the first of its stroke.
 static size_t n_pts = 0;
+static size_t n_strokes = 0;
+static bool next_starts_stroke = true;
 
 void canvas_reset(void) {
   n_pts = 0;
+  n_strokes = 0;
+  next_starts_stroke = true;
+}
+
+void canvas_new_stroke(void) {
+  next_starts_stroke = true;
 }
 
 bool canvas_add_point(float x, float y) {
+  // Skip points that barely moved: a held-still pen must not fill the buffer.
+  // (Not applied to the first point of a stroke, which is always kept.)
+  if (n_pts > 0 && !next_starts_stroke) {
+    float dx = x - pts_x[n_pts - 1];
+    float dy = y - pts_y[n_pts - 1];
+    if (dx * dx + dy * dy < CANVAS_MIN_STEP * CANVAS_MIN_STEP) return true;
+  }
   if (n_pts >= CANVAS_MAX_POINTS) return false;
   pts_x[n_pts] = x;
   pts_y[n_pts] = y;
+  pts_start[n_pts] = next_starts_stroke;
+  if (next_starts_stroke) n_strokes++;
+  next_starts_stroke = false;
   n_pts++;
   return true;
 }
 
 size_t canvas_num_points(void) {
   return n_pts;
+}
+
+size_t canvas_num_strokes(void) {
+  return n_strokes;
 }
 
 static void plot(uint8_t *img, int x, int y) {
@@ -82,8 +105,8 @@ int canvas_rasterize(uint8_t *img) {
   for (size_t i = 0; i < n_pts; i++) {
     int nx = (int)lroundf(mid + (pts_x[i] - cx) * scale);
     int ny = (int)lroundf(mid - (pts_y[i] - cy) * scale); // Image rows grow downwards.
-    if (i == 0) {
-      plot(img, nx, ny);
+    if (pts_start[i]) {
+      plot(img, nx, ny); // New stroke: no line from the previous stroke's last point.
     } else {
       line(img, px, py, nx, ny);
     }

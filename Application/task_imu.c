@@ -8,12 +8,14 @@
 #include "main.h"
 #include "rtos_spi.h"
 #include "task_digit.h"
+#include "rtos_uart.h"
 
 #include "FreeRTOS.h"
 #include "task.h"
 
 #include <math.h>
 #include <stdbool.h>
+#include <stdio.h>
 
 // ==== Configuration ==========================================================
 
@@ -31,7 +33,7 @@
 
 #define IMU_PERIOD_MS      10 // Task period. Must be faster than the SFLP ODR!
 #define IMU_MAX_DRAIN      16 // Max. FIFO entries read per period.
-#define IMU_SETTLE_MS      500
+#define IMU_SETTLE_MS      2000
 
 // ==== Static Variables/Definitions ===========================================
 
@@ -59,7 +61,13 @@ static struct lsm6dsv16bx_h h = {
 static void task_imu_entry(void *args) {
   UNUSED(args);
 
+  static char msg_buf[96];
+
+  int n = snprintf(msg_buf, sizeof(msg_buf), "Keep board still for 2 seconds for IMU to calibrate.\r\n");
+  if (n > 0) rtos_uart2_transmit((uint8_t *)msg_buf, (uint32_t)n, 100);
   imu_init();
+  n = snprintf(msg_buf, sizeof(msg_buf), "IMU calibrated!\r\n");
+  if (n > 0) rtos_uart2_transmit((uint8_t *)msg_buf, (uint32_t)n, 100);
 
   TickType_t last_wake = xTaskGetTickCount();
 
