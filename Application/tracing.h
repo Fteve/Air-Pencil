@@ -34,4 +34,13 @@ bool tracing_plane_is_set(void);
  */
 bool tracing_get_point(const struct imu_sample *s, float *x, float *y);
 
+/**
+ * @brief Debug aid. Angle (deg) between the gravity direction predicted by the quaternion
+ *        (using the plane's stored world vertical) and the one measured by the accelerometer.
+ *        Only meaningful with the board held still. ~0-3deg: quaternion convention OK.
+ *        Large and changing with tilt: set IMU_QUAT_CONJUGATE in task_imu.c.
+ * @return angle in degrees, or -1 if no plane is set / sample invalid.
+ */
+float tracing_gravity_error_deg(const struct imu_sample *s);
+
 #endif /* TRACING_H_ */

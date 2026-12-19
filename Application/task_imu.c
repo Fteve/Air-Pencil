@@ -21,6 +21,14 @@
 // (or flip signs in tracing.c).
 #define IMU_QUAT_CONJUGATE 1
 
+// SFLP gravity vector: sign applied to get "up" (opposite of gravity) in the body frame.
+// The datasheet does not state whether the FIFO value points along gravity or against it.
+// Check with the board lying flat, sensor Z up: the printed uz (DIGIT_DEBUG_GRAVITY in
+// task_digit.c) must be about +100. If it is -100, set this to -1.0f.
+#define IMU_GRAVITY_SIGN 1.0f
+
+#define IMU_GRAVITY_ZYX_ORDER 1
+
 #define IMU_PERIOD_MS      10 // Task period. Must be faster than the SFLP ODR!
 #define IMU_MAX_DRAIN      16 // Max. FIFO entries read per period.
 #define IMU_SETTLE_MS      500
@@ -37,6 +45,9 @@ static int imu_retrieve_sample(struct imu_sample *sample);
 static float half_to_float(uint16_t h);
 static lsm6dsv16bx_err_t read_regs(uint8_t reg_adr, uint32_t n, uint8_t *buf);
 static lsm6dsv16bx_err_t write_regs(uint8_t reg_adr, uint32_t n, const uint8_t *buf);
+
+static float up_b[3] = {0, 0, 1}; // Latest SFLP gravity vector, as unit "up" in the body frame.
+static bool up_valid = false;
 
 static struct lsm6dsv16bx_h h = {
     .write_regs = &write_regs,
@@ -128,12 +139,12 @@ static void imu_init(void) {
     Error_Handler();
   }
 
-  // Sensor-fusion: game rotation vector only (6DoF fusion, no magnetometer -> yaw drifts
+  // Sensor-fusion: game rotation vector (quaternion) + gravity vector(6DoF fusion, no magnetometer -> yaw drifts
   // slowly, which is irrelevant here because yaw is removed in tracing.c).
   struct lsm6dsv16bx_sflp_conf conf_sflp = {
       .sflp_en = true,
       .sflp_game_fifo_en = true,
-      .sflp_grav_fifo_en = false,   //Don't need to turn this on for the projection plane because quarternion encodes the same info.
+      .sflp_grav_fifo_en = true,   //Quaternion encodes the same info, but the initial orientation relative to gravity was unclear. Guaranties correct horizontal plane.
       .sflp_gyro_bias_fifo_en = false,
       .sflp_odr = LSM6DSV16BX_EMB_SFLP_GAME_ODR_60_HZ, // Note: SFLP ODR (60Hz) must not exceed the accel/gyro ODR (60Hz).
   };
@@ -157,14 +168,37 @@ static int imu_retrieve_sample(struct imu_sample *sample) {
   struct lsm6dsv16bx_sample buf;
   if (lsm6dsv16bx_fifo_read(&h, &buf) != E_LSM6DSV16BX_SUCCESS) return -1;
 
+  if (buf.tag == LSM6DSV16BX_TAG_SENSOR_SFLP_GRAVITY_VECTOR) {
+    // Payload: three little-endian int16 (x, y, z). The datasheet does not specify the
+    // scale (ST's reference driver uses 0.061mg/LSB); only the direction is used here.
+    const uint8_t *raw = (const uint8_t *)buf.raw;
+    float w0 = (float)(int16_t)(raw[0] | (raw[1] << 8));
+    float w1 = (float)(int16_t)(raw[2] | (raw[3] << 8));
+    float w2 = (float)(int16_t)(raw[4] | (raw[5] << 8));
+
+#if IMU_GRAVITY_ZYX_ORDER
+    float g[3] = {w2, w1, w0};
+#else
+    float g[3] = {w0, w1, w2};
+#endif
+
+    float m = sqrtf(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]);
+    if (m > 1.0f) {
+      for (int i = 0; i < 3; i++) up_b[i] = IMU_GRAVITY_SIGN * g[i] / m;
+      up_valid = true;
+    }
+    return 0;
+  }
+
   if (buf.tag != LSM6DSV16BX_TAG_SENSOR_SFLP_GAME_ROTATION_VECTOR) return 0;
+  if (!up_valid) return 0; // No gravity reference yet.
 
   // Payload: three IEEE-754 half floats (qx, qy, qz), little endian.
   // The scalar part is not transmitted; it is recovered from |q| = 1 (w >= 0).
   const uint8_t *raw = (const uint8_t *)buf.raw;
-  float qx = half_to_float((uint16_t)(raw[0] | (raw[1] << 8)));
+  float qz = half_to_float((uint16_t)(raw[0] | (raw[1] << 8)));
   float qy = half_to_float((uint16_t)(raw[2] | (raw[3] << 8)));
-  float qz = half_to_float((uint16_t)(raw[4] | (raw[5] << 8)));
+  float qx = half_to_float((uint16_t)(raw[4] | (raw[5] << 8)));
 
   float sumsq = qx * qx + qy * qy + qz * qz;
   if (!isfinite(sumsq)) return 0;
@@ -181,6 +215,9 @@ static int imu_retrieve_sample(struct imu_sample *sample) {
   sample->qx = qx;
   sample->qy = qy;
   sample->qz = qz;
+  sample->ux = up_b[0];
+  sample->uy = up_b[1];
+  sample->uz = up_b[2];
   return 1;
 }
 

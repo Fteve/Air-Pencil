@@ -14,6 +14,7 @@
 #include "rtos_uart.h"
 #include "task_imu.h"
 #include "tracing.h"
+#include "world_frame_test.h"
 
 #include "FreeRTOS.h"
 #include "queue.h"
@@ -29,6 +30,13 @@
 
 #define DEBOUNCE_SAMPLES 3 // Samples (~16ms each @60Hz) a level must be stable.
 #define UART_TIMEOUT     1000
+
+// Set to 1 to print (while idle) the gravity vector's "up" direction in the board frame
+// (x100; board flat, sensor Z up: expect uz = +100, else flip IMU_GRAVITY_SIGN in
+// task_imu.c), and (plane set) how well quaternion and gravity vector agree on "up".
+// Tilt the board slowly to different poses: the angle should stay small (< ~5deg).
+// If not, flip IMU_QUAT_CONJUGATE in task_imu.c.
+#define DIGIT_DEBUG_GRAVITY 0
 
 // ==== Static Variables =======================================================
 
@@ -123,6 +131,8 @@ static void task_digit_entry(void *args) {
 
   say("Press PLANE to define the writing plane.");
 
+  int pnt_cnt = 0;
+
   while (1) {
     struct imu_sample sample;
     if (xQueueReceive(queue_digit, &sample, portMAX_DELAY) != pdTRUE) continue;
@@ -143,9 +153,28 @@ static void task_digit_entry(void *args) {
         } else if (pressed_edge(&btn_write)) {
           say("Define the plane first (PLANE button).");
         }
+
+        // struct quat q;
+        // if (log_quat(&sample, &q)) {
+        //   snprintf(msg_buf, sizeof(msg_buf), "quat.w: %ld\r\nquat.x: %ld\r\nquat.y: %ld\r\nquat.z: %ld\r\n", (long)(sample.qw* 10000.0f), (long)(sample.qx* 10000.0f), (long)(sample.qy* 10000.0f), (long)(sample.qz* 10000.0f));
+        //   rtos_uart2_transmit((uint8_t *)msg_buf, (uint32_t)strlen(msg_buf), 100);
+        // }
         break;
 
       case STATE_READY:
+#if DIGIT_DEBUG_GRAVITY
+        {
+          static unsigned dbg_cnt = 0;
+          if (++dbg_cnt % 30 == 0) {
+            char dbg[64];
+            snprintf(dbg, sizeof(dbg), "up_b x100: %d %d %d  err: %d deg", (int)(sample.ux * 100.0f),
+                     (int)(sample.uy * 100.0f), (int)(sample.uz * 100.0f),
+                     (int)tracing_gravity_error_deg(&sample));
+            say(dbg);
+          }
+        }
+#endif
+
         if (pressed_edge(&btn_write)) {
           state = STATE_WRITING;
           canvas_reset();
@@ -164,12 +193,19 @@ static void task_digit_entry(void *args) {
       case STATE_WRITING: {
         float x, y;
         bool full = false;
+        
+        if (pressed_edge(&btn_write)) canvas_new_stroke(); // Pen down: start a new stroke.
+
         if (btn_write.stable && tracing_get_point(&sample, &x, &y)) {
-          say("Got point!");
+          // say("Got point!");
+          int n = snprintf(msg_buf, sizeof(msg_buf), "Got point!: %i\r\n", pnt_cnt);
+          if (n > 0) rtos_uart2_transmit((uint8_t *)msg_buf, (uint32_t)n, 100);
+          pnt_cnt++;
           full = !canvas_add_point(x, y);
         }
 
         if (pressed_edge(&btn_send) || full) {
+          pnt_cnt = 0;
           state = STATE_READY;
           finish_stroke();
           xQueueReset(queue_digit); // Drop samples that piled up during rendering.

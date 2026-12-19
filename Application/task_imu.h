@@ -16,6 +16,9 @@ struct imu_sample {
   float qx;
   float qy;
   float qz;
+  float ux;
+  float uy;
+  float uz;
 };
 
 /**
