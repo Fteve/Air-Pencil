@@ -15,6 +15,7 @@
 #include "task_imu.h"
 #include "tracing.h"
 #include "world_frame_test.h"
+#include "digit_svm.h"
 
 #include "FreeRTOS.h"
 #include "queue.h"
@@ -97,8 +98,9 @@ static bool released_edge(const struct button *b) {
 
 // Placeholder for a classifier: takes the 28x28 image, returns digit 0-9 or -1 if unknown.
 static int classify(const uint8_t *img) {
-  (void)img;
-  return -1; // TODO: template matching / small NN.
+  // (void)img;
+  // return -1; // TODO: template matching / small NN.
+  return digit_svm_predict(img, NULL, NULL);
 }
 
 static void finish_stroke(void) {
@@ -173,6 +175,9 @@ static void task_digit_entry(void *args) {
             say(dbg);
           }
         }
+        // printf("q: %f %f %f %f\n", q.w, q.x, q.y, q.z);
+        // printf("gravity body: %f %f %f\n", u_b.x, u_b.y, u_b.z);
+        // printf("gravity world: %f %f %f\n", up.x, up.y, up.z);
 #endif
 
         if (pressed_edge(&btn_write)) {

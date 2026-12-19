@@ -21,7 +21,7 @@
 
 // If tilting the board moves the trace the wrong way on BOTH axes, set this to 1
 // (or flip signs in tracing.c).
-#define IMU_QUAT_CONJUGATE 1
+#define IMU_QUAT_CONJUGATE 0
 
 // SFLP gravity vector: sign applied to get "up" (opposite of gravity) in the body frame.
 // The datasheet does not state whether the FIFO value points along gravity or against it.
@@ -204,9 +204,9 @@ static int imu_retrieve_sample(struct imu_sample *sample) {
   // Payload: three IEEE-754 half floats (qx, qy, qz), little endian.
   // The scalar part is not transmitted; it is recovered from |q| = 1 (w >= 0).
   const uint8_t *raw = (const uint8_t *)buf.raw;
-  float qz = half_to_float((uint16_t)(raw[0] | (raw[1] << 8)));
+  float qx = half_to_float((uint16_t)(raw[0] | (raw[1] << 8)));
   float qy = half_to_float((uint16_t)(raw[2] | (raw[3] << 8)));
-  float qx = half_to_float((uint16_t)(raw[4] | (raw[5] << 8)));
+  float qz = half_to_float((uint16_t)(raw[4] | (raw[5] << 8)));
 
   float sumsq = qx * qx + qy * qy + qz * qz;
   if (!isfinite(sumsq)) return 0;

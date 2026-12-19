@@ -14,7 +14,7 @@
 // -1/-1 flips this so the spot moves towards the lowered edge (like the golf ball).
 // Both -1 is a point reflection (no mirroring). Flip a single one only to mirror.
 #define TRACE_SIGN_X (1.0f)
-#define TRACE_SIGN_Y (-1.0f)
+#define TRACE_SIGN_Y (1.0f)
 
 // 1: remove the board's yaw (turn about the vertical axis) since setup from the trace.
 // 0: trace is expressed in a world-fixed frame (x axis frozen at setup), no yaw removal.
@@ -127,23 +127,6 @@ bool tracing_set_plane(const struct imu_sample *s) {
   up_w = up;
   ex_w = h;
   ey_w = cross(up_w, ex_w);
-
-
-  // // Board X / Y axes in the world = first / second column of R(q0), horizontal parts:
-  // float cxx = 1.0f - 2.0f * (q.y * q.y + q.z * q.z);
-  // float cxy = 2.0f * (q.x * q.y + q.w * q.z);
-  // float cyx = 2.0f * (q.x * q.y - q.w * q.z);
-  // float cyy = 1.0f - 2.0f * (q.x * q.x + q.z * q.z);
-
-  // float lx = sqrtf(cxx * cxx + cxy * cxy);
-  // if (lx >= 0.5f) {
-  //   h0x = cxx / lx;
-  //   h0y = cxy / lx;
-  // } else {
-  //   float ly = sqrtf(cyx * cyx + cyy * cyy);
-  //   h0x = cyx / ly;
-  //   h0y = cyy / ly;
-  // }
 
   q0_conj.w = q.w;
   q0_conj.x = -q.x;

@@ -75,6 +75,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Application/canvas.c
     Application/tracing.c
     Application/world_frame_test.c
+    Application/digit_svm.c
 
     # Add user sources here
 )
