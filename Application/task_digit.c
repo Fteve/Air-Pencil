@@ -16,6 +16,7 @@
 #include "tracing.h"
 #include "world_frame_test.h"
 #include "digit_svm.h"
+#include "trace2.h"
 
 #include "FreeRTOS.h"
 #include "queue.h"
@@ -121,6 +122,10 @@ static void finish_stroke(void) {
   rtos_uart2_transmit((uint8_t *)msg_buf, (uint32_t)strlen(msg_buf), 100);
 }
 
+static void emit_point(float x, float y, bool first) {
+  if (first) canvas_new_stroke();
+  canvas_add_point(x, y);
+}
 // ==== Entry Point ============================================================
 
 static void task_digit_entry(void *args) {
@@ -146,7 +151,7 @@ static void task_digit_entry(void *args) {
     switch (state) {
       case STATE_NO_PLANE:
         if (pressed_edge(&btn_plane)) {
-          if (tracing_set_plane(&sample)) {
+          if (/*tracing_set_plane(&sample)*/ trace2_set_surface(&sample)) {
             state = STATE_READY;
             say("Plane set. Hold WRITE and draw.");
           } else {
@@ -155,6 +160,8 @@ static void task_digit_entry(void *args) {
         } else if (pressed_edge(&btn_write)) {
           say("Define the plane first (PLANE button).");
         }
+
+        trace2_idle(&sample);
 
         // struct quat q;
         // if (log_quat(&sample, &q)) {
@@ -183,6 +190,7 @@ static void task_digit_entry(void *args) {
         if (pressed_edge(&btn_write)) {
           state = STATE_WRITING;
           canvas_reset();
+          trace2_start(emit_point);
           say("Writing...");
         }
 
@@ -193,6 +201,9 @@ static void task_digit_entry(void *args) {
             say("Failed to reset plane.");
           }
         }
+
+        trace2_idle(&sample);
+
         break;
 
       case STATE_WRITING: {
@@ -201,17 +212,19 @@ static void task_digit_entry(void *args) {
         
         if (pressed_edge(&btn_write)) canvas_new_stroke(); // Pen down: start a new stroke.
 
-        if (btn_write.stable && tracing_get_point(&sample, &x, &y)) {
-          // say("Got point!");
-          int n = snprintf(msg_buf, sizeof(msg_buf), "Got point!: %i\r\n", pnt_cnt);
-          if (n > 0) rtos_uart2_transmit((uint8_t *)msg_buf, (uint32_t)n, 100);
-          pnt_cnt++;
-          full = !canvas_add_point(x, y);
-        }
+        // if (btn_write.stable && tracing_get_point(&sample, &x, &y)) {
+        //   say("Got point!");
+        //   int n = snprintf(msg_buf, sizeof(msg_buf), "Got point!: %i\r\n", pnt_cnt);
+        //   if (n > 0) rtos_uart2_transmit((uint8_t *)msg_buf, (uint32_t)n, 100);
+        //   pnt_cnt++;
+        //   full = !canvas_add_point(x, y);
+        // }
+        full = !trace2_feed(&sample, btn_write.stable);
 
         if (pressed_edge(&btn_send) || full) {
-          pnt_cnt = 0;
+          // pnt_cnt = 0;
           state = STATE_READY;
+          trace2_finish();
           finish_stroke();
           xQueueReset(queue_digit); // Drop samples that piled up during rendering.
           // Require WRITE to be released before the next stroke:

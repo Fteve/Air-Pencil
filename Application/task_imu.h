@@ -7,9 +7,22 @@
 
 #include <stdint.h>
 
+// Sample rate of the SFLP / accelerometer / gyro (must match the ODR set in task_imu.c).
+#define IMU_SAMPLE_RATE_HZ 120.0f
+
 /**
- * @brief Orientation sample: unit quaternion (body -> world), produced by the
- *        IMU's sensor-fusion low-power (SFLP) block.
+ * @brief Orientation sample from the IMU's sensor-fusion low-power (SFLP) block:
+ *        game rotation vector (quaternion, body -> world) and gravity vector, plus the raw
+ *        accelerometer reading and a sample counter.
+ *
+ * (ax, ay, az) is the accelerometer reading in g, BODY frame (includes gravity: about +1 g
+ * along "up" when the board is not accelerating). seq increases by 1 for every sample, so
+ * a gap means samples were lost (needed when integrating acceleration).
+ *
+ * (ux, uy, uz) is the unit "up" direction in the BODY frame: the direction opposite to
+ * gravity, i.e. +Z when the board lies flat with the sensor's Z axis pointing up. It is
+ * used to find out which direction is vertical in the quaternion's world frame, so no
+ * assumption about the SFLP's world-axis convention is needed.
  */
 struct imu_sample {
   float qw;
@@ -19,6 +32,10 @@ struct imu_sample {
   float ux;
   float uy;
   float uz;
+  float ax;
+  float ay;
+  float az;
+  uint32_t seq;
 };
 
 /**
