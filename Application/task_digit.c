@@ -16,6 +16,7 @@
 #include "tracing.h"
 #include "world_frame_test.h"
 #include "digit_svm.h"
+#include "digit_lda.h"
 
 #include "FreeRTOS.h"
 #include "queue.h"
@@ -39,6 +40,9 @@
 // Tilt the board slowly to different poses: the angle should stay small (< ~5deg).
 // If not, flip IMU_QUAT_CONJUGATE in task_imu.c.
 #define DIGIT_DEBUG_GRAVITY 0
+
+// Set to 0 for SVM classification, 1 for LDA.
+#define CLASSIFIER 0
 
 // ==== Static Variables =======================================================
 
@@ -101,7 +105,24 @@ static bool released_edge(const struct button *b) {
 static int classify(const uint8_t *img) {
   // (void)img;
   // return -1; // Placeholder for testing without classifier
+
+#if CLASSIFIER==1
+  uint32_t start_classify = DWT->CYCCNT;
   int prediction = digit_svm_predict(img, NULL, NULL);
+  uint32_t stop_classify = DWT->CYCCNT;
+  snprintf(msg_buf, sizeof(msg_buf), "SVM classification: %" PRIu32 " cycles\r\n", stop_classify - start_classify);
+  rtos_uart2_transmit((uint8_t *)msg_buf, (uint32_t)strlen(msg_buf), 100);
+
+#elif CLASSIFIER==0
+  uint32_t start_classify = DWT->CYCCNT;
+  int prediction = digit_lda_predict(img, NULL, NULL);
+  uint32_t stop_classify = DWT->CYCCNT;
+  snprintf(msg_buf, sizeof(msg_buf), "LDA classification: %" PRIu32 " cycles\r\n", stop_classify - start_classify);
+  rtos_uart2_transmit((uint8_t *)msg_buf, (uint32_t)strlen(msg_buf), 100);
+
+#else
+  return -1;
+#endif
 
   return prediction;
 }
@@ -115,12 +136,7 @@ static void finish_stroke(void) {
   size_t len = canvas_format_ascii(image, ascii_buf);
   rtos_uart2_transmit((uint8_t *)ascii_buf, (uint32_t)len, UART_TIMEOUT);
 
-  uint32_t start_classify = DWT->CYCCNT;
   int digit = classify(image);
-
-  uint32_t stop_classify = DWT->CYCCNT;
-  snprintf(msg_buf, sizeof(msg_buf), "SVM classification: %" PRIu32 " cycles\r\n", stop_classify - start_classify);
-  rtos_uart2_transmit((uint8_t *)msg_buf, (uint32_t)strlen(msg_buf), 100);
 
   if (digit >= 0) {
     snprintf(msg_buf, sizeof(msg_buf), "Digit: %d  (%u points)\r\n", digit, (unsigned)canvas_num_points());
