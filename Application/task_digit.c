@@ -24,6 +24,7 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
+#include <inttypes.h>
 
 // ==== Configuration ==========================================================
 
@@ -99,8 +100,10 @@ static bool released_edge(const struct button *b) {
 // Placeholder for a classifier: takes the 28x28 image, returns digit 0-9 or -1 if unknown.
 static int classify(const uint8_t *img) {
   // (void)img;
-  // return -1; // TODO: template matching / small NN.
-  return digit_svm_predict(img, NULL, NULL);
+  // return -1; // Placeholder for testing without classifier
+  int prediction = digit_svm_predict(img, NULL, NULL);
+
+  return prediction;
 }
 
 static void finish_stroke(void) {
@@ -112,7 +115,13 @@ static void finish_stroke(void) {
   size_t len = canvas_format_ascii(image, ascii_buf);
   rtos_uart2_transmit((uint8_t *)ascii_buf, (uint32_t)len, UART_TIMEOUT);
 
+  uint32_t start_classify = DWT->CYCCNT;
   int digit = classify(image);
+
+  uint32_t stop_classify = DWT->CYCCNT;
+  snprintf(msg_buf, sizeof(msg_buf), "SVM classification: %" PRIu32 " cycles\r\n", stop_classify - start_classify);
+  rtos_uart2_transmit((uint8_t *)msg_buf, (uint32_t)strlen(msg_buf), 100);
+
   if (digit >= 0) {
     snprintf(msg_buf, sizeof(msg_buf), "Digit: %d  (%u points)\r\n", digit, (unsigned)canvas_num_points());
   } else {

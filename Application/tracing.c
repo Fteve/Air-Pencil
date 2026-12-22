@@ -163,7 +163,7 @@ bool tracing_get_point(const struct imu_sample *s, float *x, float *y) {
 
   float lu = dot(L, up_w);
   float down = -lu;
-  // if (down < TRACE_MIN_LZ) return false;
+  if (down < TRACE_MIN_LZ) return false;
 
   struct vec3 p = axpy(-lu, up_w, L); // Horizontal part of the laser direction.
   float k = TRACE_PLANE_DIST / down;

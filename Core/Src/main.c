@@ -108,6 +108,11 @@ int main(void)
   MX_RNG_Init();
   MX_SPI2_Init();
   /* USER CODE BEGIN 2 */
+  
+  // Enable the DWT cycle counter:
+  CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+  DWT->CYCCNT = 0;
+  DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
 
   // Start timer for tracer snapshots:
   HAL_TIM_Base_Start_IT(&htim2);
