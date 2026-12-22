@@ -23,6 +23,7 @@
 #include "task.h"
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -140,9 +141,9 @@ static void finish_stroke(void) {
   int digit = classify(image);
 
   if (digit >= 0) {
-    snprintf(msg_buf, sizeof(msg_buf), "Digit: %d  (%u points)\r\n", digit, (unsigned)canvas_num_points());
+    snprintf(msg_buf, sizeof(msg_buf), "Digit: %d  (%u accepted points)\r\n", digit, (unsigned)canvas_num_points());
   } else {
-    snprintf(msg_buf, sizeof(msg_buf), "Digit: ?  (%u points)\r\n", (unsigned)canvas_num_points());
+    snprintf(msg_buf, sizeof(msg_buf), "Digit: ?  (%u accepted points)\r\n", (unsigned)canvas_num_points());
   }
   rtos_uart2_transmit((uint8_t *)msg_buf, (uint32_t)strlen(msg_buf), 100);
 }
@@ -156,8 +157,6 @@ static void task_digit_entry(void *args) {
   struct button btn_plane = {0};
   struct button btn_write = {0};
   struct button btn_send = {0};
-
-  say("Press PLANE to define the writing plane.");
 
   int pnt_cnt = 0;
   int stroke_pnt_cnt = 0;
@@ -211,7 +210,10 @@ static void task_digit_entry(void *args) {
         if (pressed_edge(&btn_write)) {
           state = STATE_WRITING;
           canvas_reset();
+          pnt_cnt = 0;
           say("Writing...");
+          start_capture = DWT->CYCCNT;
+          stroke_pnt_cnt = pnt_cnt;
         }
 
         if (pressed_edge(&btn_plane)) {
@@ -234,21 +236,25 @@ static void task_digit_entry(void *args) {
         } 
 
         if (btn_write.stable && tracing_get_point(&sample, &x, &y)) {
-          int n = snprintf(msg_buf, sizeof(msg_buf), "Got point!: %i\r\n", pnt_cnt);
-          if (n > 0) rtos_uart2_transmit((uint8_t *)msg_buf, (uint32_t)n, 100);
+          if (btn_write.prev) {
+            snprintf(msg_buf, sizeof(msg_buf), "\033[A\033[2KGot point!: %i\r\n", pnt_cnt);
+          } else{
+            snprintf(msg_buf, sizeof(msg_buf), "Got point!: %i\r\n", pnt_cnt);
+          }
+          rtos_uart2_transmit((uint8_t *)msg_buf, (uint32_t)strlen(msg_buf), 100);
           pnt_cnt++;
           full = !canvas_add_point(x, y);
         }
 
         if (released_edge(&btn_write)) {
           uint32_t stop_capture = DWT->CYCCNT;
-          int cycles_per_point = (pnt_cnt - stroke_pnt_cnt)/(stop_capture - start_capture);
-          snprintf(msg_buf, sizeof(msg_buf), "Stroke capture: %" PRIu32 " cycles,         %" PRIu32 " points\r\n%" PRIu32 " cycles per point\r\n", stop_capture - start_capture, pnt_cnt - stroke_pnt_cnt, cycles_per_point);
+          uint32_t cycles_per_point = (uint32_t)(stop_capture - start_capture)/(pnt_cnt - stroke_pnt_cnt);
+          snprintf(msg_buf, sizeof(msg_buf), "Stroke capture: %" PRIu32 " cycles,         %i points\r\n%" PRIu32 " cycles per point\r\n", stop_capture - start_capture, pnt_cnt - stroke_pnt_cnt, cycles_per_point);
           rtos_uart2_transmit((uint8_t *)msg_buf, (uint32_t)strlen(msg_buf), 100);
         }
 
         if (pressed_edge(&btn_send) || full) {
-          pnt_cnt = 0;
+          // pnt_cnt = 0;
           state = STATE_READY;
           finish_stroke();
           xQueueReset(queue_digit); // Drop samples that piled up during rendering.

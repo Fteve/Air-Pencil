@@ -66,7 +66,7 @@ static void task_imu_entry(void *args) {
   int n = snprintf(msg_buf, sizeof(msg_buf), "Keep board still for 2 seconds for IMU to calibrate.\r\n");
   if (n > 0) rtos_uart2_transmit((uint8_t *)msg_buf, (uint32_t)n, 100);
   imu_init();
-  n = snprintf(msg_buf, sizeof(msg_buf), "IMU calibrated!\r\n");
+  n = snprintf(msg_buf, sizeof(msg_buf), "IMU calibrated!\r\nPress PLANE to define the writing plane.\r\n");
   if (n > 0) rtos_uart2_transmit((uint8_t *)msg_buf, (uint32_t)n, 100);
 
   TickType_t last_wake = xTaskGetTickCount();

@@ -119,8 +119,8 @@ int canvas_rasterize(uint8_t *img) {
 size_t canvas_format_ascii(const uint8_t *img, char *out) {
   size_t idx = 0;
 
-  // Clear screen & cursor home (7 bytes):
-  memcpy(out + idx, "\033[2J\033[H", 7);
+  // // Clear screen & cursor home (7 bytes):
+  // memcpy(out + idx, "\033[2J\033[H", 7);
   idx += 7;
 
   // Top border:
