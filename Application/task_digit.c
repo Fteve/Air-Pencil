@@ -23,6 +23,7 @@
 #include "task.h"
 
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <inttypes.h>
@@ -159,6 +160,8 @@ static void task_digit_entry(void *args) {
   say("Press PLANE to define the writing plane.");
 
   int pnt_cnt = 0;
+  int stroke_pnt_cnt = 0;
+  uint32_t start_capture = 0;
 
   while (1) {
     struct imu_sample sample;
@@ -224,14 +227,24 @@ static void task_digit_entry(void *args) {
         float x, y;
         bool full = false;
         
-        if (pressed_edge(&btn_write)) canvas_new_stroke(); // Pen down: start a new stroke.
+        if (pressed_edge(&btn_write)) {
+          canvas_new_stroke(); // Pen down: start a new stroke.
+          start_capture = DWT->CYCCNT;
+          stroke_pnt_cnt = pnt_cnt;
+        } 
 
         if (btn_write.stable && tracing_get_point(&sample, &x, &y)) {
-          // say("Got point!");
           int n = snprintf(msg_buf, sizeof(msg_buf), "Got point!: %i\r\n", pnt_cnt);
           if (n > 0) rtos_uart2_transmit((uint8_t *)msg_buf, (uint32_t)n, 100);
           pnt_cnt++;
           full = !canvas_add_point(x, y);
+        }
+
+        if (released_edge(&btn_write)) {
+          uint32_t stop_capture = DWT->CYCCNT;
+          int cycles_per_point = (pnt_cnt - stroke_pnt_cnt)/(stop_capture - start_capture);
+          snprintf(msg_buf, sizeof(msg_buf), "Stroke capture: %" PRIu32 " cycles,         %" PRIu32 " points\r\n%" PRIu32 " cycles per point\r\n", stop_capture - start_capture, pnt_cnt - stroke_pnt_cnt, cycles_per_point);
+          rtos_uart2_transmit((uint8_t *)msg_buf, (uint32_t)strlen(msg_buf), 100);
         }
 
         if (pressed_edge(&btn_send) || full) {
