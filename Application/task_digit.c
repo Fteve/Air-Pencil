@@ -18,6 +18,11 @@
 #include "digit_svm.h"
 #include "digit_lda.h"
 
+#include "stm32l4xx_hal.h"
+#include "stm32l4xx_hal_pwr.h"
+#include "stm32l4xx_hal_pwr_ex.h"
+#include "stm32l4xx_hal_gpio.h"
+
 #include "FreeRTOS.h"
 #include "queue.h"
 #include "task.h"
@@ -71,10 +76,14 @@ enum state {
 };
 
 struct button {
-  bool stable;   // Debounced state (true = pressed).
-  bool prev;     // Debounced state of previous sample.
-  uint8_t count; // Consecutive samples differing from `stable`.
+  bool pressed; 
+  bool changed;
+  // uint8_t count; // Consecutive samples differing from `stable`.
 };
+
+volatile struct button btn_plane = {0};
+volatile struct button btn_write = {0};
+volatile struct button btn_send = {0};
 
 // ==== Utils ==================================================================
 
@@ -83,39 +92,39 @@ static void say(const char *msg) {
   if (n > 0) rtos_uart2_transmit((uint8_t *)msg_buf, (uint32_t)n, 100);
 }
 
-// Sample-synchronous debounce. Returns the debounced pressed state.
-static bool button_update(struct button *b, GPIO_TypeDef *port, uint16_t pin) {
-  bool raw = (HAL_GPIO_ReadPin(port, pin) == BTN_ACTIVE);
-  b->prev = b->stable;
-  if (raw == b->stable) {
-    b->count = 0;
-  } else if (++b->count >= DEBOUNCE_SAMPLES) {
-    b->stable = raw;
-    b->count = 0;
-  }
-  return b->stable;
-}
+// // Sample-synchronous debounce. Returns the debounced pressed state.
+// static bool button_update(struct button *b, GPIO_TypeDef *port, uint16_t pin) {
+//   bool raw = (HAL_GPIO_ReadPin(port, pin) == BTN_ACTIVE);
+//   b->prev = b->stable;
+//   if (raw == b->stable) {
+//     b->count = 0;
+//   } else if (++b->count >= DEBOUNCE_SAMPLES) {
+//     b->stable = raw;
+//     b->count = 0;
+//   }
+//   return b->stable;
+// }
 
-static bool pressed_edge(const struct button *b) {
-  return b->stable && !b->prev;
-}
-static bool released_edge(const struct button *b) {
-  return !b->stable && b->prev;
-}
+// static bool pressed_edge(const struct button *b) {
+//   return b->stable && !b->prev;
+// }
+// static bool released_edge(const struct button *b) {
+//   return !b->stable && b->prev;
+// }
 
 // Placeholder for a classifier: takes the 28x28 image, returns digit 0-9 or -1 if unknown.
 static int classify(const uint8_t *img) {
   // (void)img;
   // return -1; // Placeholder for testing without classifier
 
-#if CLASSIFIER==1
+#if CLASSIFIER==0
   uint32_t start_classify = DWT->CYCCNT;
   int prediction = digit_svm_predict(img, NULL, NULL);
   uint32_t stop_classify = DWT->CYCCNT;
   snprintf(msg_buf, sizeof(msg_buf), "SVM classification: %" PRIu32 " cycles\r\n", stop_classify - start_classify);
   rtos_uart2_transmit((uint8_t *)msg_buf, (uint32_t)strlen(msg_buf), 100);
 
-#elif CLASSIFIER==0
+#elif CLASSIFIER==1
   uint32_t start_classify = DWT->CYCCNT;
   int prediction = digit_lda_predict(img, NULL, NULL);
   uint32_t stop_classify = DWT->CYCCNT;
@@ -154,9 +163,9 @@ static void task_digit_entry(void *args) {
   UNUSED(args);
 
   enum state state = STATE_NO_PLANE;
-  struct button btn_plane = {0};
-  struct button btn_write = {0};
-  struct button btn_send = {0};
+  // struct button btn_plane = {0};
+  // struct button btn_write = {0};
+  // struct button btn_send = {0};
 
   int pnt_cnt = 0;
   int stroke_pnt_cnt = 0;
@@ -166,21 +175,27 @@ static void task_digit_entry(void *args) {
     struct imu_sample sample;
     if (xQueueReceive(queue_digit, &sample, portMAX_DELAY) != pdTRUE) continue;
 
-    button_update(&btn_plane, BTN_PLANE_GPIO_Port, BTN_PLANE_Pin);
-    button_update(&btn_write, BTN_WRITE_GPIO_Port, BTN_WRITE_Pin);
-    button_update(&btn_send, BTN_SEND_GPIO_Port, BTN_SEND_Pin);
+    // button_update(&btn_plane, BTN_PLANE_GPIO_Port, BTN_PLANE_Pin);
+    // button_update(&btn_write, BTN_WRITE_GPIO_Port, BTN_WRITE_Pin);
+    // button_update(&btn_send, BTN_SEND_GPIO_Port, BTN_SEND_Pin);
 
     switch (state) {
       case STATE_NO_PLANE:
-        if (pressed_edge(&btn_plane)) {
+        if (btn_plane.changed) {
           if (tracing_set_plane(&sample)) {
             state = STATE_READY;
             say("Plane set. Hold WRITE and draw.");
+            
+            //Enter sleep mode
+            HAL_SuspendTick();
+            HAL_PWR_EnterSLEEPMode(PWR_LOWPOWERREGULATOR_ON, PWR_SLEEPENTRY_WFI);
+
           } else {
             say("Invalid orientation sample, retry.");
           }
-        } else if (pressed_edge(&btn_write)) {
+        } else if (btn_write.pressed && btn_write.changed) {
           say("Define the plane first (PLANE button).");
+          btn_write.changed = false;
         }
 
         // struct quat q;
@@ -207,21 +222,28 @@ static void task_digit_entry(void *args) {
         // printf("gravity world: %f %f %f\n", up.x, up.y, up.z);
 #endif
 
-        if (pressed_edge(&btn_write)) {
+        if (btn_write.pressed && btn_write.changed) {
           state = STATE_WRITING;
           canvas_reset();
           pnt_cnt = 0;
+          stroke_pnt_cnt = pnt_cnt;
           say("Writing...");
           start_capture = DWT->CYCCNT;
-          stroke_pnt_cnt = pnt_cnt;
+          snprintf(msg_buf, sizeof(msg_buf), "Got point!: %i\r\n", pnt_cnt);
+          rtos_uart2_transmit((uint8_t *)msg_buf, (uint32_t)strlen(msg_buf), 100);
+          btn_write.changed = false;
         }
 
-        if (pressed_edge(&btn_plane)) {
+        if (btn_plane.changed) {
           if (tracing_set_plane(&sample)) {
             say("Plane reset.");
           } else {
             say("Failed to reset plane.");
           }
+
+        //Enter sleep mode
+          HAL_SuspendTick();
+          HAL_PWR_EnterSLEEPMode(PWR_LOWPOWERREGULATOR_ON, PWR_SLEEPENTRY_WFI);
         }
         break;
 
@@ -229,14 +251,14 @@ static void task_digit_entry(void *args) {
         float x, y;
         bool full = false;
         
-        if (pressed_edge(&btn_write)) {
+        if (btn_write.pressed && btn_write.changed) {
           canvas_new_stroke(); // Pen down: start a new stroke.
           start_capture = DWT->CYCCNT;
           stroke_pnt_cnt = pnt_cnt;
         } 
 
-        if (btn_write.stable && tracing_get_point(&sample, &x, &y)) {
-          if (btn_write.prev) {
+        if (btn_write.pressed && tracing_get_point(&sample, &x, &y)) {
+          if (!btn_write.changed) {
             snprintf(msg_buf, sizeof(msg_buf), "\033[A\033[2KGot point!: %i\r\n", pnt_cnt);
           } else{
             snprintf(msg_buf, sizeof(msg_buf), "Got point!: %i\r\n", pnt_cnt);
@@ -246,26 +268,70 @@ static void task_digit_entry(void *args) {
           full = !canvas_add_point(x, y);
         }
 
-        if (released_edge(&btn_write)) {
+        if (!btn_write.pressed && btn_write.changed) {
           uint32_t stop_capture = DWT->CYCCNT;
           uint32_t cycles_per_point = (uint32_t)(stop_capture - start_capture)/(pnt_cnt - stroke_pnt_cnt);
           snprintf(msg_buf, sizeof(msg_buf), "Stroke capture: %" PRIu32 " cycles,         %i points\r\n%" PRIu32 " cycles per point\r\n", stop_capture - start_capture, pnt_cnt - stroke_pnt_cnt, cycles_per_point);
           rtos_uart2_transmit((uint8_t *)msg_buf, (uint32_t)strlen(msg_buf), 100);
         }
 
-        if (pressed_edge(&btn_send) || full) {
+        btn_write.changed = false;
+        
+        if (btn_send.changed || full) {
           // pnt_cnt = 0;
           state = STATE_READY;
           finish_stroke();
           xQueueReset(queue_digit); // Drop samples that piled up during rendering.
           // Require WRITE to be released before the next stroke:
           if (full) say("Stroke buffer full.");
+          
+          //Enter sleep mode
+          HAL_SuspendTick();
+          HAL_PWR_EnterSLEEPMode(PWR_LOWPOWERREGULATOR_ON, PWR_SLEEPENTRY_WFI);
         }
+
+        
         break;
       }
     }
+
+    btn_plane.changed = false;
+    btn_send.changed = false;
+
   }
 }
+
+// ==== Callbacks ==============================================================
+void write_btn_IRQHandler(uint16_t GPIO_Pin) {
+  /* EXTI line interrupt detected */
+  if (__HAL_GPIO_EXTI_GET_IT(GPIO_Pin) != 0x00u) {
+    __HAL_GPIO_EXTI_CLEAR_IT(GPIO_Pin);
+    HAL_ResumeTick();
+    // Write button interrupt set to both falling and rising edge.
+    btn_write.pressed = (HAL_GPIO_ReadPin(BTN_WRITE_GPIO_Port, BTN_WRITE_Pin) == BTN_ACTIVE);
+    btn_write.changed = true;
+  }
+}
+
+void plane_btn_IRQHandler(uint16_t GPIO_Pin) {
+  /* EXTI line interrupt detected */
+  if (__HAL_GPIO_EXTI_GET_IT(GPIO_Pin) != 0x00u) {
+    __HAL_GPIO_EXTI_CLEAR_IT(GPIO_Pin);
+    HAL_ResumeTick();
+    // Plane button interrupt set to falling-edge only.
+    btn_plane.changed = true;
+  }
+}
+
+void send_btn_IRQHandler(uint16_t GPIO_Pin) {
+  /* EXTI line interrupt detected */
+  if (__HAL_GPIO_EXTI_GET_IT(GPIO_Pin) != 0x00u) {
+    __HAL_GPIO_EXTI_CLEAR_IT(GPIO_Pin);
+    // Send button interrupt set to falling-edge only.
+    btn_send.changed = true;
+  }
+}
+
 
 // ==== Setup ==================================================================
 

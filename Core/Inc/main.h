@@ -64,15 +64,15 @@ void Error_Handler(void);
 /* Private defines -----------------------------------------------------------*/
 #define BTN_WRITE_Pin GPIO_PIN_13
 #define BTN_WRITE_GPIO_Port GPIOC
-#define BTN_ENTER_Pin GPIO_PIN_0
-#define BTN_ENTER_GPIO_Port GPIOH
-#define BTN_ENTER_EXTI_IRQn EXTI0_IRQn
+#define BTN_WRITE_EXTI_IRQn EXTI15_10_IRQn
 #define BTN_SEND_Pin GPIO_PIN_1
 #define BTN_SEND_GPIO_Port GPIOC
+#define BTN_SEND_EXTI_IRQn EXTI1_IRQn
 #define OB_SPI_MOSI_Pin GPIO_PIN_3
 #define OB_SPI_MOSI_GPIO_Port GPIOC
 #define BTN_PLANE_Pin GPIO_PIN_0
 #define BTN_PLANE_GPIO_Port GPIOB
+#define BTN_PLANE_EXTI_IRQn EXTI0_IRQn
 #define MATRIX_RCK_Pin GPIO_PIN_11
 #define MATRIX_RCK_GPIO_Port GPIOB
 #define IMU_CS_Pin GPIO_PIN_12

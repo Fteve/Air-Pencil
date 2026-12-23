@@ -390,7 +390,6 @@ static void MX_GPIO_Init(void)
 
   /* GPIO Ports Clock Enable */
   __HAL_RCC_GPIOC_CLK_ENABLE();
-  __HAL_RCC_GPIOH_CLK_ENABLE();
   __HAL_RCC_GPIOA_CLK_ENABLE();
   __HAL_RCC_GPIOB_CLK_ENABLE();
 
@@ -400,21 +399,21 @@ static void MX_GPIO_Init(void)
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(LED2_GPIO_Port, LED2_Pin, GPIO_PIN_RESET);
 
-  /*Configure GPIO pins : BTN_WRITE_Pin BTN_SEND_Pin */
-  GPIO_InitStruct.Pin = BTN_WRITE_Pin|BTN_SEND_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
+  /*Configure GPIO pin : BTN_WRITE_Pin */
+  GPIO_InitStruct.Pin = BTN_WRITE_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_IT_RISING_FALLING;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
-  HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
+  HAL_GPIO_Init(BTN_WRITE_GPIO_Port, &GPIO_InitStruct);
 
-  /*Configure GPIO pin : BTN_ENTER_Pin */
-  GPIO_InitStruct.Pin = BTN_ENTER_Pin;
+  /*Configure GPIO pin : BTN_SEND_Pin */
+  GPIO_InitStruct.Pin = BTN_SEND_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_IT_FALLING;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
-  HAL_GPIO_Init(BTN_ENTER_GPIO_Port, &GPIO_InitStruct);
+  HAL_GPIO_Init(BTN_SEND_GPIO_Port, &GPIO_InitStruct);
 
   /*Configure GPIO pin : BTN_PLANE_Pin */
   GPIO_InitStruct.Pin = BTN_PLANE_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
+  GPIO_InitStruct.Mode = GPIO_MODE_IT_FALLING;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   HAL_GPIO_Init(BTN_PLANE_GPIO_Port, &GPIO_InitStruct);
 
@@ -435,6 +434,12 @@ static void MX_GPIO_Init(void)
   /* EXTI interrupt init*/
   HAL_NVIC_SetPriority(EXTI0_IRQn, 0, 0);
   HAL_NVIC_EnableIRQ(EXTI0_IRQn);
+
+  HAL_NVIC_SetPriority(EXTI1_IRQn, 0, 0);
+  HAL_NVIC_EnableIRQ(EXTI1_IRQn);
+
+  HAL_NVIC_SetPriority(EXTI15_10_IRQn, 0, 0);
+  HAL_NVIC_EnableIRQ(EXTI15_10_IRQn);
 
   /* USER CODE BEGIN MX_GPIO_Init_2 */
   /* USER CODE END MX_GPIO_Init_2 */

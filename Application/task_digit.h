@@ -19,4 +19,8 @@ int task_digit_setup(void);
 // Queue of `struct imu_sample`, filled by the IMU task.
 extern QueueHandle_t queue_digit;
 
+void write_btn_IRQHandler(uint16_t GPIO_Pin);
+void plane_btn_IRQHandler(uint16_t GPIO_Pin);
+void send_btn_IRQHandler(uint16_t GPIO_Pin);
+
 #endif /* TASK_DIGIT_H_ */
