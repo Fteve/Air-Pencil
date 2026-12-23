@@ -118,10 +118,12 @@ static int classify(const uint8_t *img) {
   // return -1; // Placeholder for testing without classifier
 
 #if CLASSIFIER==0
+  float score = 0;
+  float margin = 0;
   uint32_t start_classify = DWT->CYCCNT;
-  int prediction = digit_svm_predict(img, NULL, NULL);
+  int prediction = digit_svm_predict(img, &score, &margin);
   uint32_t stop_classify = DWT->CYCCNT;
-  snprintf(msg_buf, sizeof(msg_buf), "SVM classification: %" PRIu32 " cycles\r\n", stop_classify - start_classify);
+  snprintf(msg_buf, sizeof(msg_buf), "SVM classification: %" PRIu32 " cycles\r\nScore: %f                  Margin: %f\r\n", stop_classify - start_classify, score, margin);
   rtos_uart2_transmit((uint8_t *)msg_buf, (uint32_t)strlen(msg_buf), 100);
 
 #elif CLASSIFIER==1
@@ -144,15 +146,18 @@ static void finish_stroke(void) {
     return;
   }
 
+  snprintf(msg_buf, sizeof(msg_buf), "(%u accepted points)\r\n", (unsigned)canvas_num_points());
+  rtos_uart2_transmit((uint8_t *)msg_buf, (uint32_t)strlen(msg_buf), 100);
+
   size_t len = canvas_format_ascii(image, ascii_buf);
   rtos_uart2_transmit((uint8_t *)ascii_buf, (uint32_t)len, UART_TIMEOUT);
 
   int digit = classify(image);
 
   if (digit >= 0) {
-    snprintf(msg_buf, sizeof(msg_buf), "Digit: %d  (%u accepted points)\r\n", digit, (unsigned)canvas_num_points());
+    snprintf(msg_buf, sizeof(msg_buf), "Predicted digit: %d\r\n", digit);
   } else {
-    snprintf(msg_buf, sizeof(msg_buf), "Digit: ?  (%u accepted points)\r\n", (unsigned)canvas_num_points());
+    snprintf(msg_buf, sizeof(msg_buf), "Predicted digit: ?\r\n");
   }
   rtos_uart2_transmit((uint8_t *)msg_buf, (uint32_t)strlen(msg_buf), 100);
 }
@@ -237,7 +242,7 @@ static void task_digit_entry(void *args) {
           stroke_pnt_cnt = pnt_cnt;
           say("Writing...");
           start_capture = DWT->CYCCNT;
-          snprintf(msg_buf, sizeof(msg_buf), "Got point!: %i\r\n", pnt_cnt);
+          snprintf(msg_buf, sizeof(msg_buf), "\r\n");
           rtos_uart2_transmit((uint8_t *)msg_buf, (uint32_t)strlen(msg_buf), 100);
           btn_write.changed = false;
         }
@@ -265,13 +270,13 @@ static void task_digit_entry(void *args) {
         } 
 
         if (btn_write.pressed && tracing_get_point(&sample, &x, &y)) {
+          pnt_cnt++;
           if (!btn_write.changed) {
             snprintf(msg_buf, sizeof(msg_buf), "\033[A\033[2KGot point!: %i\r\n", pnt_cnt);
           } else{
             snprintf(msg_buf, sizeof(msg_buf), "Got point!: %i\r\n", pnt_cnt);
           }
           rtos_uart2_transmit((uint8_t *)msg_buf, (uint32_t)strlen(msg_buf), 100);
-          pnt_cnt++;
           full = !canvas_add_point(x, y);
         }
 

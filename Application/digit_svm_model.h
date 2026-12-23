@@ -4,9 +4,10 @@
 #ifndef DIGIT_SVM_MODEL_H_
 #define DIGIT_SVM_MODEL_H_
 
-#define SVM_N_PC   30
-#define SVM_N_FEAT 495
-#define SVM_N_CLS  10
+#define SVM_N_PC        30
+#define SVM_N_PC_COEFF  196
+#define SVM_N_FEAT      495
+#define SVM_N_CLS       10
 
 static const float svm_pca_scale = 0.533413172f;
 
