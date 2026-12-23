@@ -49,7 +49,7 @@
 #define DIGIT_DEBUG_GRAVITY 0
 
 // Set to 0 for SVM classification, 1 for LDA.
-#define CLASSIFIER 0
+#define CLASSIFIER 1
 
 // ==== Static Variables =======================================================
 
@@ -290,13 +290,10 @@ static void task_digit_entry(void *args) {
         btn_write.changed = false;
         
         if (btn_send.changed || full) {
-          // pnt_cnt = 0;
           state = STATE_READY;
-          finish_stroke();
-          // xQueueReset(queue_digit); // Drop samples that piled up during rendering.
-          // Require WRITE to be released before the next stroke:
           if (full) say("Stroke buffer full.");
-          
+          finish_stroke();
+          say("\r\n===============================================================================\r\n");
           //Enter sleep mode
           sleep_until_interrupt();
         }

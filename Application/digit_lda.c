@@ -15,6 +15,7 @@
  */
 #include "digit_lda.h"
 #include "digit_lda_model.h"
+#include "preprocessing.h"
 
 #include <math.h>
 #include <string.h>
@@ -25,9 +26,7 @@
 // test digits are accepted. Raise it to accept more (and more wrong answers / scribbles),
 // lower it to be stricter. Uncomment to override:
 
-#define COM_TARGET 14.0f
-
-// ==== Static work buffers (keeps the task stack small) =======================
+// ==== Static work buffers ====================================================
 
 static uint8_t thick[28 * 28];
 static uint8_t centred[28 * 28];
@@ -36,71 +35,12 @@ static float pooled[196];
 static float feat[LDA_N_FEAT];
 #endif
 
-// ==== Preprocessing ==========================================================
-
-static void thicken(const uint8_t *img) {
-  for (int y = 0; y < 28; y++) {
-    for (int x = 0; x < 28; x++) {
-      int s = 0;
-      for (int dy = -1; dy <= 1; dy++) {
-        for (int dx = -1; dx <= 1; dx++) {
-          int yy = y + dy, xx = x + dx;
-          if (yy >= 0 && yy < 28 && xx >= 0 && xx < 28 && img[yy * 28 + xx] > 127) s++;
-        }
-      }
-      int v = s * 85;
-      thick[y * 28 + x] = (uint8_t)(v > 255 ? 255 : v);
-    }
-  }
-}
-
-// Returns 0 on success, -1 if the image is empty.
-static int centre_on_mass(void) {
-  int32_t m = 0, sx = 0, sy = 0;
-  for (int y = 0; y < 28; y++) {
-    for (int x = 0; x < 28; x++) {
-      int v = thick[y * 28 + x];
-      m += v;
-      sx += v * x;
-      sy += v * y;
-    }
-  }
-  if (m == 0) return -1;
-
-  float cx = (float)sx / (float)m;
-  float cy = (float)sy / (float)m;
-  int dx = (int)floorf(COM_TARGET - cx + 0.5f);
-  int dy = (int)floorf(COM_TARGET - cy + 0.5f);
-
-  memset(centred, 0, sizeof(centred));
-  for (int y = 0; y < 28; y++) {
-    int ny = y + dy;
-    if (ny < 0 || ny >= 28) continue;
-    for (int x = 0; x < 28; x++) {
-      int nx = x + dx;
-      if (nx < 0 || nx >= 28) continue;
-      centred[ny * 28 + nx] = thick[y * 28 + x];
-    }
-  }
-  return 0;
-}
-
-static void pool_2x2(void) {
-  for (int y = 0; y < 14; y++) {
-    for (int x = 0; x < 14; x++) {
-      int s = centred[(2 * y) * 28 + 2 * x] + centred[(2 * y) * 28 + 2 * x + 1] + centred[(2 * y + 1) * 28 + 2 * x] +
-              centred[(2 * y + 1) * 28 + 2 * x + 1];
-      pooled[y * 14 + x] = (float)s / 1020.0f;
-    }
-  }
-}
-
 // ==== Classifier =============================================================
 
 int digit_lda_predict(const uint8_t *img, float *dist, float *margin) {
-  thicken(img);
-  if (centre_on_mass() != 0) return -1;
-  pool_2x2();
+  thicken(img, thick);
+  if (centre_on_mass(thick, centred) != 0) return -1;
+  pool_2x2(centred, pooled);
 
 #if DIGIT_LDA_POLY2
   // PCA:
