@@ -38,6 +38,16 @@ add_executable(${CMAKE_PROJECT_NAME})
 # Add STM32CubeMX generated sources
 add_subdirectory(cmake/stm32cubemx)
 
+# CMSIS-DSP configuration
+set(CMSISDSP "${CMAKE_CURRENT_SOURCE_DIR}/CMSIS-DSP")
+set(CMSISCORE "${CMAKE_CURRENT_SOURCE_DIR}/Drivers/CMSIS")
+
+# Build CMSIS-DSP
+add_subdirectory(
+    "${CMSISDSP}/Source"
+    "${CMAKE_BINARY_DIR}/CMSIS-DSP"
+)
+
 # Link directories setup
 target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined library search paths
@@ -110,9 +120,14 @@ target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
 # Add linked libraries
 target_link_libraries(${CMAKE_PROJECT_NAME}
     stm32cubemx
+    CMSISDSP
 
     # Add user defined libraries
 )
 
 # Enable additional warnings:
 target_compile_options(${PROJECT_NAME} PRIVATE -Wall -Wextra -Wpedantic)
+
+target_link_options(${PROJECT_NAME} PRIVATE
+    -u _printf_float
+)

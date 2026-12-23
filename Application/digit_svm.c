@@ -12,6 +12,7 @@
  */
 #include "digit_svm.h"
 #include "digit_svm_model.h"
+#include "arm_math.h"
 
 #include <math.h>
 #include <string.h>
@@ -23,9 +24,12 @@
 // raises the accuracy of the accepted ones from 97.5% to ~98.3%. It does NOT reliably
 // reject scribbles: an SVM has no notion of "not a digit".
 #define DIGIT_SVM_MIN_SCORE  0.0f
-#define DIGIT_SVM_MIN_MARGIN 0.3f
+#define DIGIT_SVM_MIN_MARGIN 0.1f
 
 #define COM_TARGET 14.0f
+
+// Set to 1 for CMSIS-DSP based calculations
+#define CMSIS_DSP 1
 
 // ==== Static work buffers (keeps the task stack small) =======================
 
@@ -101,28 +105,60 @@ int digit_svm_predict(const uint8_t *img, float *score, float *margin) {
   pool_2x2();
 
   // PCA:
-  float z[SVM_N_PC];
+#if CMSIS_DSP
+  float32_t centered[SVM_N_PC_COEFF];
+  float32_t projected[SVM_N_PC];
+
+  arm_sub_f32(pooled, svm_pca_mean, centered, SVM_N_PC_COEFF);
+
+  arm_matrix_instance_f32 P;
+  arm_matrix_instance_f32 X;
+  arm_matrix_instance_f32 Z;
+
+  arm_mat_init_f32(&P, SVM_N_PC, 196, svm_pca_comp);
+  arm_mat_init_f32(&X, 196, 1, centered);
+  arm_mat_init_f32(&Z, SVM_N_PC, 1, projected);
+
+  // Calculate PCA projection
+  arm_mat_mult_f32(&P, &X, &Z);
+
+  // Apply the original PCA scaling
+  arm_scale_f32(projected, 1.0f / svm_pca_scale, projected, SVM_N_PC);
+  
+#else
+  float projected[SVM_N_PC];
   for (int k = 0; k < SVM_N_PC; k++) {
     const float *comp = &svm_pca_comp[k * 196];
     float acc = 0.0f;
     for (int j = 0; j < 196; j++) acc += (pooled[j] - svm_pca_mean[j]) * comp[j];
-    z[k] = acc / svm_pca_scale;
+    projected[k] = acc / svm_pca_scale;
   }
+#endif
 
   // Degree-2 polynomial features (same order as numpy.triu_indices):
   int idx = 0;
-  for (int i = 0; i < SVM_N_PC; i++) feat[idx++] = z[i];
+  for (int i = 0; i < SVM_N_PC; i++) feat[idx++] = projected[i];
   for (int i = 0; i < SVM_N_PC; i++) {
-    for (int j = i; j < SVM_N_PC; j++) feat[idx++] = z[i] * z[j];
+    for (int j = i; j < SVM_N_PC; j++) feat[idx++] = projected[i] * projected[j];
   }
 
   // One-vs-rest linear SVMs:
   float best = -1e30f, second = -1e30f;
   int best_cls = -1;
+  
   for (int c = 0; c < SVM_N_CLS; c++) {
     const float *w = &svm_w[c * SVM_N_FEAT];
+
+#if CMSIS_DSP
+    float32_t dot;
+    arm_dot_prod_f32(feat, w, SVM_N_FEAT, &dot);
+
+    float s = dot + svm_b[c];
+
+#else
     float s = svm_b[c];
     for (int f = 0; f < SVM_N_FEAT; f++) s += w[f] * feat[f];
+#endif
 
     if (s > best) {
       second = best;
