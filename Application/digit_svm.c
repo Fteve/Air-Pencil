@@ -55,8 +55,8 @@ int digit_svm_predict(const uint8_t *img, float *score, float *margin) {
   arm_matrix_instance_f32 X;
   arm_matrix_instance_f32 Z;
 
-  arm_mat_init_f32(&P, SVM_N_PC, 196, svm_pca_comp);
-  arm_mat_init_f32(&X, 196, 1, centered);
+  arm_mat_init_f32(&P, SVM_N_PC, SVM_N_PC_COEFF, svm_pca_comp);
+  arm_mat_init_f32(&X, SVM_N_PC_COEFF, 1, centered);
   arm_mat_init_f32(&Z, SVM_N_PC, 1, projected);
 
   // Calculate PCA projection

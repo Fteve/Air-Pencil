@@ -15,6 +15,7 @@
 
 #if DIGIT_LDA_POLY2
 #define LDA_N_PC   30
+#define LDA_N_PC_COEFF  196
 #define LDA_N_FEAT 495
 #define LDA_REJECT_DIST 4.43833065f
 static const float lda_pca_scale = 0.533413172f;
