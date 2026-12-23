@@ -56,6 +56,11 @@ static struct lsm6dsv16bx_h h = {
     .read_regs = &read_regs,
 };
 
+static volatile bool flush_requested = false;
+void task_imu_request_flush(void) {
+  flush_requested = true;
+}
+
 // ==== Entry Point ============================================================
 
 static void task_imu_entry(void *args) {
@@ -66,7 +71,7 @@ static void task_imu_entry(void *args) {
   int n = snprintf(msg_buf, sizeof(msg_buf), "Keep board still for 2 seconds for IMU to calibrate.\r\n");
   if (n > 0) rtos_uart2_transmit((uint8_t *)msg_buf, (uint32_t)n, 100);
   imu_init();
-  n = snprintf(msg_buf, sizeof(msg_buf), "IMU calibrated!\r\n");
+  n = snprintf(msg_buf, sizeof(msg_buf), "IMU calibrated!\r\nPress PLANE to define the writing plane.\r\n");
   if (n > 0) rtos_uart2_transmit((uint8_t *)msg_buf, (uint32_t)n, 100);
 
   TickType_t last_wake = xTaskGetTickCount();
@@ -74,6 +79,11 @@ static void task_imu_entry(void *args) {
   while (1) {
     vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(IMU_PERIOD_MS));
 
+    if (flush_requested) {
+      if (lsm6dsv16bx_fifo_flush(&h) == E_LSM6DSV16BX_SUCCESS) flush_requested = false;
+      continue;
+    }
+    
     // Drain the FIFO: the SFLP runs faster than a single read per period could keep up with.
     struct lsm6dsv16bx_fifo_status fifo_status;
     if (lsm6dsv16bx_fifo_get_status(&h, &fifo_status) != E_LSM6DSV16BX_SUCCESS) continue;
