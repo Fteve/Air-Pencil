@@ -28,4 +28,6 @@ struct imu_sample {
  */
 int task_imu_setup(void);
 
+void task_imu_request_flush(void);
+
 #endif /* TASK_IMU_H_ */

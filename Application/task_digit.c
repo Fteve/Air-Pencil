@@ -157,6 +157,15 @@ static void finish_stroke(void) {
   rtos_uart2_transmit((uint8_t *)msg_buf, (uint32_t)strlen(msg_buf), 100);
 }
 
+static void sleep_until_interrupt(void) {
+  HAL_SuspendTick();
+  HAL_PWR_EnterSLEEPMode(PWR_LOWPOWERREGULATOR_ON, PWR_SLEEPENTRY_WFI);
+  HAL_ResumeTick();
+  task_imu_request_flush();  // discard old samples in the sensor FIFO
+  xQueueReset(queue_digit);  // discard old samples in the queue
+  say("Woke up!");
+}
+
 // ==== Entry Point ============================================================
 
 static void task_digit_entry(void *args) {
@@ -187,9 +196,8 @@ static void task_digit_entry(void *args) {
             say("Plane set. Hold WRITE and draw.");
             
             //Enter sleep mode
-            HAL_SuspendTick();
-            HAL_PWR_EnterSLEEPMode(PWR_LOWPOWERREGULATOR_ON, PWR_SLEEPENTRY_WFI);
-
+            sleep_until_interrupt();
+            
           } else {
             say("Invalid orientation sample, retry.");
           }
@@ -241,9 +249,8 @@ static void task_digit_entry(void *args) {
             say("Failed to reset plane.");
           }
 
-        //Enter sleep mode
-          HAL_SuspendTick();
-          HAL_PWR_EnterSLEEPMode(PWR_LOWPOWERREGULATOR_ON, PWR_SLEEPENTRY_WFI);
+          //Enter sleep mode
+          sleep_until_interrupt();
         }
         break;
 
@@ -281,13 +288,12 @@ static void task_digit_entry(void *args) {
           // pnt_cnt = 0;
           state = STATE_READY;
           finish_stroke();
-          xQueueReset(queue_digit); // Drop samples that piled up during rendering.
+          // xQueueReset(queue_digit); // Drop samples that piled up during rendering.
           // Require WRITE to be released before the next stroke:
           if (full) say("Stroke buffer full.");
           
           //Enter sleep mode
-          HAL_SuspendTick();
-          HAL_PWR_EnterSLEEPMode(PWR_LOWPOWERREGULATOR_ON, PWR_SLEEPENTRY_WFI);
+          sleep_until_interrupt();
         }
 
         

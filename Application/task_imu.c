@@ -56,6 +56,11 @@ static struct lsm6dsv16bx_h h = {
     .read_regs = &read_regs,
 };
 
+static volatile bool flush_requested = false;
+void task_imu_request_flush(void) {
+  flush_requested = true;
+}
+
 // ==== Entry Point ============================================================
 
 static void task_imu_entry(void *args) {
@@ -74,6 +79,11 @@ static void task_imu_entry(void *args) {
   while (1) {
     vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(IMU_PERIOD_MS));
 
+    if (flush_requested) {
+      if (lsm6dsv16bx_fifo_flush(&h) == E_LSM6DSV16BX_SUCCESS) flush_requested = false;
+      continue;
+    }
+    
     // Drain the FIFO: the SFLP runs faster than a single read per period could keep up with.
     struct lsm6dsv16bx_fifo_status fifo_status;
     if (lsm6dsv16bx_fifo_get_status(&h, &fifo_status) != E_LSM6DSV16BX_SUCCESS) continue;
