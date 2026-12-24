@@ -28,7 +28,7 @@
 // lower it to be stricter. Uncomment to override:
 
 // Set to 1 for CMSIS-DSP based calculations
-#define CMSIS_DSP 1
+#define CMSIS_DSP 0
 
 
 // ==== Static work buffers ====================================================
@@ -138,7 +138,7 @@ int digit_lda_predict(const uint8_t *img, float *dist, float *margin) {
 #if CMSIS_DSP
   arm_sqrt_f32(d2[best], &d_best);
 #else
-  float d_best = sqrtf(d2[best]);
+  d_best = sqrtf(d2[best]);
 #endif
 
   if (dist) *dist = d_best;
